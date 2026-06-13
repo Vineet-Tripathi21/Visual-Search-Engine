@@ -1,0 +1,196 @@
+/* ============================================================
+   LoadingSkeleton — Shimmer Skeleton Screens
+   ============================================================ */
+
+/* Base skeleton element */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--surface-4) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.8s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+
+/* Skeleton text variants */
+.skeleton-text {
+  height: 14px;
+  margin-bottom: var(--space-3);
+}
+
+.skeleton-text--title {
+  height: 20px;
+  width: 80%;
+}
+
+.skeleton-text--lg {
+  height: 28px;
+  width: 70%;
+}
+
+.skeleton-text--body {
+  height: 14px;
+  width: 100%;
+}
+
+.skeleton-text--short {
+  width: 60%;
+}
+
+.skeleton-text--badge {
+  width: 80px;
+  height: 22px;
+  border-radius: var(--radius-full);
+}
+
+.skeleton-text--price {
+  width: 100px;
+  height: 24px;
+}
+
+.skeleton-text--small {
+  width: 70px;
+  height: 12px;
+}
+
+/* Text group */
+.skeleton-text-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.skeleton-text-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Image skeleton */
+.skeleton-image {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-lg);
+}
+
+.skeleton-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-4);
+}
+
+/* Card skeleton */
+.skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-6);
+}
+
+.skeleton-card {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.skeleton-card__image {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 0;
+}
+
+.skeleton-card__body {
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skeleton-card__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Table row skeleton */
+.skeleton-table {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skeleton-table-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-1);
+  border-radius: var(--radius-md);
+}
+
+.skeleton-table-cell--img {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.skeleton-table-cell--text {
+  height: 14px;
+  flex: 1;
+}
+
+.skeleton-table-cell--short {
+  flex: 0.6;
+}
+
+.skeleton-table-cell--badge {
+  width: 60px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+
+.skeleton-table-cell--price {
+  width: 70px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+/* Detail page skeleton */
+.skeleton-detail {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-10);
+  padding: var(--space-8) 0;
+}
+
+.skeleton-detail__image {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-xl);
+}
+
+.skeleton-detail__info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+
+@media (max-width: 768px) {
+  .skeleton-detail {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+
+  .skeleton-grid {
+    grid-template-columns: 1fr;
+  }
+}
