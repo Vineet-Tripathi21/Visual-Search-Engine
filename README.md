@@ -9,8 +9,6 @@
 
 A production-ready AI-powered visual search engine that leverages **CLIP** (OpenAI's Contrastive Language-Image Pre-training) and **FAISS** (Facebook AI Similarity Search) to enable semantic image-based product discovery.
 
-**⭐ Perfect for:** ML portfolios, interview prep, production-grade prototyping
-
 ---
 
 ## 🎯 Overview
@@ -340,29 +338,6 @@ DEBUG=False
 
 ---
 
-## 🔐 Security
-
-- ✅ Input validation on all API endpoints
-- ✅ CORS protection
-- ✅ File upload validation (image format, size limits)
-- ✅ Database parameterized queries (SQL injection prevention)
-- ✅ Environment variable management (.env not in git)
-
----
-
-## 📜 License
-
-This project is licensed under the **MIT License** - see [LICENSE](LICENSE) file for details.
-
----
-
-## 👨‍💻 Author
-
-Built as a portfolio project for **Amazon ML Summer School 2024**
-
-For questions or collaboration: [your-email@example.com](mailto:your-email@example.com)
-
----
 
 ## 🙏 Acknowledgments
 
@@ -370,129 +345,6 @@ For questions or collaboration: [your-email@example.com](mailto:your-email@examp
 - Facebook Research - FAISS (Similarity Search)
 - FastAPI - Modern Python web framework
 - React - UI library
-
----
-
-## 📚 Resources
-
-- [CLIP GitHub](https://github.com/openai/CLIP)
-- [FAISS Documentation](https://github.com/facebookresearch/faiss)
-- [FastAPI Docs](https://fastapi.tiangolo.com/)
-- [React Documentation](https://react.dev/)
-
----
-
-**⭐ If this helps you, please star the repository!**
-
-#### 4. Generate CLIP embeddings (first time only, takes ~5-10 min on CPU)
-```bash
-python -m scripts.generate_embeddings
-```
-
-#### 5. Start the backend
-```bash
-uvicorn app.main:app --reload --port 8000
-```
-
-#### 6. Set up and start the frontend (new terminal)
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-#### 7. Open the app
-Navigate to **http://localhost:5173** in your browser.
-
-### Option 2: Docker Compose
-
-```bash
-# Copy environment file
-cp .env.example .env
-
-# Build and start all services
-docker-compose up --build
-
-# In another terminal, seed the database and generate embeddings
-docker-compose exec backend python -m scripts.seed_database
-docker-compose exec backend python -m scripts.generate_embeddings
-```
-
-The app will be available at **http://localhost:5173**.
-
----
-
-## 📁 Project Structure
-
-```
-Amazon Project/
-├── docker-compose.yml          # Multi-service orchestration
-├── .env.example                # Environment variables template
-├── README.md                   # This file
-│
-├── backend/                    # FastAPI + ML Backend
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   ├── app/
-│   │   ├── main.py             # FastAPI app with CORS, lifespan events
-│   │   ├── config.py           # Pydantic settings
-│   │   ├── database.py         # SQLAlchemy setup
-│   │   ├── models.py           # ORM models (Product, SearchHistory)
-│   │   ├── schemas.py          # Pydantic request/response schemas
-│   │   ├── routers/
-│   │   │   ├── search.py       # POST /search/image, /search/multimodal
-│   │   │   ├── products.py     # GET /products, /products/{id}
-│   │   │   └── admin.py        # Admin CRUD + analytics
-│   │   └── services/
-│   │       ├── clip_service.py # CLIP model loading & inference
-│   │       ├── faiss_service.py# FAISS index management
-│   │       └── search_service.py # Search orchestration & re-ranking
-│   ├── scripts/
-│   │   ├── seed_database.py    # Populate DB from catalog.json
-│   │   └── generate_embeddings.py # Build FAISS index
-│   └── data/
-│       └── catalog.json        # 150 products across 7 categories
-│
-└── frontend/                   # React + Vite Frontend
-    ├── Dockerfile
-    ├── package.json
-    ├── vite.config.js
-    └── src/
-        ├── main.jsx
-        ├── App.jsx
-        ├── index.css           # Design system (CSS custom properties)
-        ├── api/client.js       # Axios API client
-        ├── components/         # Reusable UI components
-        │   ├── Navbar.jsx
-        │   ├── ImageUpload.jsx # Drag-and-drop upload
-        │   ├── ProductCard.jsx
-        │   ├── ProductGrid.jsx
-        │   └── LoadingSkeleton.jsx
-        ├── pages/
-        │   ├── LandingPage.jsx
-        │   ├── SearchResults.jsx
-        │   ├── ProductDetail.jsx
-        │   └── AdminDashboard.jsx
-        └── hooks/
-            └── useSearch.js
-```
-
----
-
-## 🔌 API Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/search/image` | Upload image → get similar products |
-| `POST` | `/api/search/multimodal` | Image + text → get similar products |
-| `GET` | `/api/products` | List products (paginated) |
-| `GET` | `/api/products/{id}` | Get product details |
-| `GET` | `/api/products/{id}/similar` | Get similar products |
-| `GET` | `/api/products/categories` | List all categories |
-| `POST` | `/api/admin/products` | Add a new product |
-| `DELETE` | `/api/admin/products/{id}` | Delete a product |
-| `POST` | `/api/admin/embeddings/generate` | Rebuild FAISS index |
-| `GET` | `/api/admin/analytics` | Search statistics |
 
 ---
 
@@ -530,54 +382,8 @@ After FAISS returns top-50 candidates, we re-rank by:
 3. Final top-10 returned to user
 
 ---
+📝 Notes From Development
 
-## 📊 Product Catalog
+This project started as an experiment to better understand how modern visual search systems work. My original goal was simply image-to-image search, but while building it I realized that CLIP's shared image-text embedding space made multimodal search possible with very little additional code.
 
-The catalog includes **150 products** across **7 categories**:
-
-| Category | Count | Example Brands |
-|----------|-------|----------------|
-| Shoes | 20 | Nike, Adidas, Jordan, Clarks, Vans |
-| Electronics | 25 | Sony, Apple, Bose, JBL, Razer |
-| Bags | 14 | Herschel, Coach, Osprey, Samsonite |
-| Accessories | 16 | Ray-Ban, Seiko, Gucci, Oakley |
-| Clothing | 18 | Levi's, The North Face, Zara, Nike |
-| Home & Kitchen | 20 | Hydro Flask, Lodge, Dyson, Breville |
-| Sports | 15 | Manduka, Bowflex, Wilson, Speedo |
-
-All product images are sourced from **Unsplash** (free for commercial use under the Unsplash License).
-
----
-
-## 🛠️ Development Notes
-
-### First-time Setup
-
-The CLIP model (~340MB) is automatically downloaded on first run and cached locally by Hugging Face. Embedding generation for 150 products takes approximately:
-- **GPU (CUDA)**: ~1-2 minutes
-- **CPU**: ~5-10 minutes
-
-### Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `DATABASE_URL` | `sqlite:///./data/products.db` | Database connection string |
-| `CLIP_MODEL` | `openai/clip-vit-base-patch32` | CLIP model identifier |
-| `FAISS_INDEX_PATH` | `data/faiss_index/catalog.index` | FAISS index file path |
-| `CORS_ORIGINS` | `["http://localhost:5173"]` | Allowed CORS origins |
-
----
-
-## 📝 License
-
-This project is built for educational and portfolio purposes. Product data uses freely available images from Unsplash. CLIP model by OpenAI. FAISS library by Meta AI.
-
----
-
-## 🙏 Acknowledgments
-
-- **OpenAI CLIP** — Contrastive Language-Image Pre-training
-- **Meta FAISS** — Facebook AI Similarity Search
-- **Unsplash** — Beautiful free images
-- **FastAPI** — Modern Python web framework
-- **React** — UI component library by Meta
+One surprising result was how well text queries worked even without any model fine-tuning. Queries like "black backpack" or "wireless headphones" often returned relevant results directly from CLIP embeddings.
