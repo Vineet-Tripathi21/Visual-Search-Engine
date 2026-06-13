@@ -387,3 +387,11 @@ After FAISS returns top-50 candidates, we re-rank by:
 This project started as an experiment to better understand how modern visual search systems work. My original goal was simply image-to-image search, but while building it I realized that CLIP's shared image-text embedding space made multimodal search possible with very little additional code.
 
 One surprising result was how well text queries worked even without any model fine-tuning. Queries like "black backpack" or "wireless headphones" often returned relevant results directly from CLIP embeddings.
+
+---
+
+Project Visuals
+<img width="1337" height="911" alt="Home_Page" src="https://github.com/user-attachments/assets/c48e9564-b59d-4b02-b5f0-9b41824cedb6" />
+<img width="1359" height="951" alt="Admin_Panel" src="https://github.com/user-attachments/assets/54919764-906a-49fe-9711-038b170f505b" />
+<img width="1453" height="947" alt="Search" src="https://github.com/user-attachments/assets/dccf3d59-62f1-44b1-8dbc-3125a33e40f9" />
+
