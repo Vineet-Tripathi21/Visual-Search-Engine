@@ -1,20 +1,28 @@
 """
-CLIP encoding service – wraps Hugging Face transformers CLIPModel.
+CLIP encoding service – wraps open_clip or HF transformers CLIPModel.
 
 Loaded once at application startup and shared across requests via app.state.
 """
 
 import logging
+import os
 from typing import Optional, Union
 
 import numpy as np
 import torch
 from PIL import Image
-from transformers import CLIPModel, CLIPProcessor
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+# Try to import open_clip and peft
+try:
+    import open_clip
+    from peft import PeftModel
+    OPEN_CLIP_AVAILABLE = True
+except ImportError:
+    OPEN_CLIP_AVAILABLE = False
 
 
 class CLIPService:
@@ -31,8 +39,9 @@ class CLIPService:
     def __init__(self) -> None:
         if self._initialized:
             return
-        self._model: Optional[CLIPModel] = None
-        self._processor: Optional[CLIPProcessor] = None
+        self._model = None
+        self._processor = None
+        self._tokenizer = None
         self._device: str = "cuda" if torch.cuda.is_available() else "cpu"
         self._initialized = True
 
@@ -41,12 +50,65 @@ class CLIPService:
     # ------------------------------------------------------------------
 
     def load_model(self) -> None:
-        """Download (or load from cache) the CLIP model and processor."""
-        logger.info("Loading CLIP model '%s' on device '%s' …", settings.CLIP_MODEL, self._device)
-        self._model = CLIPModel.from_pretrained(settings.CLIP_MODEL).to(self._device)
-        self._processor = CLIPProcessor.from_pretrained(settings.CLIP_MODEL)
-        self._model.eval()
-        logger.info("CLIP model loaded successfully.")
+        """Download (or load from cache) the CLIP model and processor/tokenizer."""
+        if settings.USE_OPEN_CLIP:
+            if not OPEN_CLIP_AVAILABLE:
+                raise ImportError(
+                    "open_clip or peft is not installed. Please make sure open-clip-torch and peft are installed."
+                )
+
+            logger.info("Loading OpenCLIP model '%s' (pretrained='%s') on device '%s' …",
+                        settings.CLIP_MODEL_NAME, settings.CLIP_PRETRAINED_BASE, self._device)
+
+            model, _, preprocess = open_clip.create_model_and_transforms(
+                settings.CLIP_MODEL_NAME,
+                pretrained=settings.CLIP_PRETRAINED_BASE
+            )
+            self._tokenizer = open_clip.get_tokenizer(settings.CLIP_MODEL_NAME)
+
+            # Check if custom LoRA directory exists
+            lora_dir = settings.CLIP_LORA_DIR
+            if lora_dir:
+                # We check multiple possible locations (current dir, parent dir, etc.)
+                candidates = [
+                    lora_dir,
+                    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", lora_dir)),
+                    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", lora_dir)),
+                ]
+                
+                found_lora = None
+                for candidate in candidates:
+                    if os.path.exists(candidate):
+                        found_lora = candidate
+                        break
+
+                if found_lora:
+                    logger.info("Found fine-tuned adapter weights at '%s'. Loading...", found_lora)
+                    try:
+                        model = PeftModel.from_pretrained(model, found_lora)
+                        logger.info("Successfully loaded LoRA adapter weights.")
+                    except Exception as e:
+                        logger.warning("Could not load LoRA adapter weights (%s). Trying to load state_dict...", e)
+                        pt_file = f"{found_lora}.pt"
+                        if os.path.exists(pt_file):
+                            state_dict = torch.load(pt_file, map_location=self._device)
+                            model.load_state_dict(state_dict)
+                            logger.info("Successfully loaded full fine-tuned state_dict weights.")
+                else:
+                    logger.info("No custom fine-tuned weights found at '%s'. Using base OpenCLIP weights.", lora_dir)
+
+            self._model = model.to(self._device)
+            self._processor = preprocess
+            self._model.eval()
+            logger.info("OpenCLIP model loaded successfully.")
+        else:
+            # Fallback to Hugging Face transformers
+            from transformers import CLIPModel, CLIPProcessor
+            logger.info("Loading HF CLIP model '%s' on device '%s' …", settings.CLIP_MODEL, self._device)
+            self._model = CLIPModel.from_pretrained(settings.CLIP_MODEL).to(self._device)
+            self._processor = CLIPProcessor.from_pretrained(settings.CLIP_MODEL)
+            self._model.eval()
+            logger.info("HF CLIP model loaded successfully.")
 
     @property
     def is_ready(self) -> bool:
@@ -66,7 +128,17 @@ class CLIPService:
     def _open_image(self, image_input: Union[str, Image.Image]) -> Image.Image:
         """Accept a file-system path or an already-opened PIL Image."""
         if isinstance(image_input, str):
-            return Image.open(image_input).convert("RGB")
+            path_str = image_input
+            # Normalize backslashes to forward slashes
+            path_str = path_str.replace("\\", "/")
+            # Strip leading slash if present for relative local paths
+            if path_str.startswith("/uploads/"):
+                path_str = path_str[1:]
+            elif path_str.startswith("/backend/uploads/"):
+                path_str = path_str[9:]  # strip /backend/
+            elif path_str.startswith("backend/uploads/"):
+                path_str = path_str[8:]  # strip backend/
+            return Image.open(path_str).convert("RGB")
         if isinstance(image_input, Image.Image):
             return image_input.convert("RGB")
         raise ValueError(f"Unsupported image input type: {type(image_input)}")
@@ -92,12 +164,18 @@ class CLIPService:
             raise RuntimeError("CLIP model is not loaded. Call load_model() first.")
 
         image = self._open_image(image_input)
-        inputs = self._processor(images=image, return_tensors="pt").to(self._device)
 
-        with torch.no_grad():
-            image_features = self._model.get_image_features(**inputs)
+        if settings.USE_OPEN_CLIP:
+            processed = self._processor(image).unsqueeze(0).to(self._device)
+            with torch.no_grad():
+                image_features = self._model.encode_image(processed)
+            embedding = image_features.cpu().numpy().flatten()
+        else:
+            inputs = self._processor(images=image, return_tensors="pt").to(self._device)
+            with torch.no_grad():
+                image_features = self._model.get_image_features(**inputs)
+            embedding = image_features.cpu().numpy().flatten()
 
-        embedding = image_features.cpu().numpy().flatten()
         return self._normalize(embedding)
 
     def encode_text(self, text: str) -> np.ndarray:
@@ -116,12 +194,17 @@ class CLIPService:
         if not self.is_ready:
             raise RuntimeError("CLIP model is not loaded. Call load_model() first.")
 
-        inputs = self._processor(text=[text], return_tensors="pt", padding=True, truncation=True).to(self._device)
+        if settings.USE_OPEN_CLIP:
+            inputs = self._tokenizer([text]).to(self._device)
+            with torch.no_grad():
+                text_features = self._model.encode_text(inputs)
+            embedding = text_features.cpu().numpy().flatten()
+        else:
+            inputs = self._processor(text=[text], return_tensors="pt", padding=True, truncation=True).to(self._device)
+            with torch.no_grad():
+                text_features = self._model.get_text_features(**inputs)
+            embedding = text_features.cpu().numpy().flatten()
 
-        with torch.no_grad():
-            text_features = self._model.get_text_features(**inputs)
-
-        embedding = text_features.cpu().numpy().flatten()
         return self._normalize(embedding)
 
     def encode_multimodal(
@@ -153,3 +236,4 @@ class CLIPService:
         text_weight = 1.0 - image_weight
         blended = image_weight * image_embedding + text_weight * text_embedding
         return self._normalize(blended)
+

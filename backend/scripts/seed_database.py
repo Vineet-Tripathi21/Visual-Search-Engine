@@ -25,6 +25,13 @@ import json
 import os
 import sys
 
+# Ensure UTF-8 encoding on standard output for Windows console
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 # Ensure the backend package is on sys.path when running as a script
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 

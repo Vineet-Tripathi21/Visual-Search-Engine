@@ -34,14 +34,15 @@ def save_upload_file(file_bytes: bytes, original_filename: str) -> str:
     """
     Persist uploaded bytes to the uploads directory.
 
-    Returns the relative path to the saved file.
+    Returns the root-relative path to the saved file with forward slashes.
     """
     upload_dir = ensure_upload_dir()
     safe_name = generate_unique_filename(original_filename)
     dest = os.path.join(upload_dir, safe_name)
     with open(dest, "wb") as f:
         f.write(file_bytes)
-    return dest
+    # Return formatted URL path with leading slash and forward slashes
+    return f"/uploads/{safe_name}"
 
 
 def clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:

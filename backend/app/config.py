@@ -24,8 +24,14 @@ class Settings(BaseSettings):
     # File uploads
     UPLOAD_DIR: str = "uploads"
 
-    # CLIP model
+    # CLIP model (used if USE_OPEN_CLIP is False)
     CLIP_MODEL: str = "openai/clip-vit-base-patch32"
+
+    # OpenCLIP settings
+    USE_OPEN_CLIP: bool = True
+    CLIP_MODEL_NAME: str = "ViT-B-32"
+    CLIP_PRETRAINED_BASE: str = "openai"
+    CLIP_LORA_DIR: str = "data/clip_lora_finetuned"
 
     # CORS
     CORS_ORIGINS: List[str] = [

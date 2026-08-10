@@ -114,3 +114,15 @@ $RECYCLE.BIN/
 *~
 .directory
 .netrwhist
+
+# ============================================================
+# Visual Search Project Custom Ignores
+# ============================================================
+backend/data/train_images/
+backend/data/train_local.csv
+backend/data/train_local_failed.csv
+backend/data/train_raw.csv
+zip/
+images/
+How_To_Start.txt
+

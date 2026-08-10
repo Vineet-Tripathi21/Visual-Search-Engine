@@ -45,7 +45,7 @@ def list_categories(db: Session = Depends(get_db)) -> List[str]:
 @router.get("/", response_model=List[ProductResponse])
 def list_products(
     skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=20, ge=1, le=100),
+    limit: int = Query(default=20, ge=1, le=500),
     category: Optional[str] = Query(default=None),
     brand: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None, description="Search products by name"),
@@ -66,6 +66,17 @@ def list_products(
 
     products = query.order_by(Product.id).offset(skip).limit(limit).all()
     return [ProductResponse.model_validate(p) for p in products]
+
+
+# ------------------------------------------------------------------
+# GET /api/products/count
+# ------------------------------------------------------------------
+
+@router.get("/count")
+def get_products_count(db: Session = Depends(get_db)):
+    """Return the total number of products in the database."""
+    count = db.query(func.count(Product.id)).scalar() or 0
+    return {"count": count}
 
 
 # ------------------------------------------------------------------

@@ -21,6 +21,13 @@ import os
 import sys
 from pathlib import Path
 
+# Ensure UTF-8 encoding on standard output for Windows console
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 import numpy as np
 import requests
 from PIL import Image
@@ -58,7 +65,17 @@ def load_image(source: str) -> Image.Image:
         response.raise_for_status()
         return Image.open(io.BytesIO(response.content)).convert("RGB")
     else:
-        return Image.open(source).convert("RGB")
+        path_str = source
+        # Normalize backslashes to forward slashes
+        path_str = path_str.replace("\\", "/")
+        # Strip leading slash if present for relative local paths
+        if path_str.startswith("/uploads/"):
+            path_str = path_str[1:]
+        elif path_str.startswith("/backend/uploads/"):
+            path_str = path_str[9:]  # strip /backend/
+        elif path_str.startswith("backend/uploads/"):
+            path_str = path_str[8:]  # strip backend/
+        return Image.open(path_str).convert("RGB")
 
 
 def main() -> None:
@@ -82,13 +99,34 @@ def main() -> None:
     clip.load_model()
 
     # 3. Encode all images
+    import concurrent.futures
+
+    def download_and_load(prod):
+        try:
+            return prod.id, load_image(prod.image_url)
+        except Exception:
+            return prod.id, None
+
+    print("Downloading product images in parallel (using ThreadPool)...")
+    images_map = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as executor:
+        futures = {executor.submit(download_and_load, p): p for p in products}
+        for future in tqdm(concurrent.futures.as_completed(futures), total=len(products), desc="Downloading images", unit="img"):
+            prod_id, img = future.result()
+            if img is not None:
+                images_map[prod_id] = img
+
+    print(f"\nSuccessfully downloaded {len(images_map)} images. Encoding them with CLIP...")
+
     embeddings_list: list = []
     ids_list: list = []
-    failed = 0
+    failed = len(products) - len(images_map)
 
     for product in tqdm(products, desc="Encoding products", unit="img"):
+        if product.id not in images_map:
+            continue
         try:
-            img = load_image(product.image_url)
+            img = images_map[product.id]
             embedding = clip.encode_image(img)
             embeddings_list.append(embedding)
             ids_list.append(product.id)

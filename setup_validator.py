@@ -10,6 +10,13 @@ import subprocess
 import time
 from pathlib import Path
 
+# Ensure UTF-8 encoding on standard output for Windows console
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 
 def print_step(step_num, message):
     """Print a formatted step message."""
@@ -63,11 +70,14 @@ def main():
     
     # Check PostgreSQL connection
     print_step(2, "Checking PostgreSQL Connection")
+    # Use password from default configuration
+    env = {**os.environ, "PGPASSWORD": "password"}
     result = subprocess.run(
         "psql -U postgres -c \"SELECT version();\" 2>&1",
         shell=True,
         capture_output=True,
-        text=True
+        text=True,
+        env=env
     )
     if result.returncode == 0:
         print("✅ PostgreSQL is running and accessible")
@@ -83,7 +93,8 @@ def main():
         "psql -U postgres -c \"SELECT datname FROM pg_database WHERE datname='visual_search';\" 2>&1",
         shell=True,
         capture_output=True,
-        text=True
+        text=True,
+        env=env
     )
     if "visual_search" in result.stdout:
         print("✅ visual_search database exists")
@@ -93,7 +104,8 @@ def main():
             "psql -U postgres -c \"CREATE DATABASE visual_search;\" 2>&1",
             shell=True,
             capture_output=True,
-            text=True
+            text=True,
+            env=env
         )
         if result.returncode == 0:
             print("✅ Database created successfully")

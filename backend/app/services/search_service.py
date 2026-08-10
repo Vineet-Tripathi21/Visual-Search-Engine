@@ -86,7 +86,7 @@ class SearchService:
         """
         embedding = self.clip.encode_multimodal(image_path, text, image_weight)
         raw_results = self.faiss.search(embedding, top_k=top_k * 5)
-        return self._enrich_and_rerank(raw_results, top_k, filters)
+        return self._enrich_and_rerank(raw_results, top_k, filters, query_text=text)
 
     def search_by_text(
         self,
@@ -112,7 +112,7 @@ class SearchService:
         """
         embedding = self.clip.encode_text(text)
         raw_results = self.faiss.search(embedding, top_k=top_k * 5)
-        return self._enrich_and_rerank(raw_results, top_k, filters)
+        return self._enrich_and_rerank(raw_results, top_k, filters, query_text=text)
 
     def find_similar_products(
         self,
@@ -178,6 +178,7 @@ class SearchService:
         raw_results: List[tuple],
         top_k: int,
         filters: Optional[Dict[str, str]] = None,
+        query_text: Optional[str] = None,
     ) -> List[SearchResult]:
         """
         1. Look up products in DB.
@@ -186,11 +187,48 @@ class SearchService:
         4. Clamp scores to 0-100 %.
         5. Return top-k.
         """
-        if not raw_results:
+        if not raw_results and not query_text:
             return []
 
         product_ids = [pid for pid, _ in raw_results]
         score_map = {pid: score for pid, score in raw_results}
+
+        # If query_text is provided, load keyword matches from the database
+        stemmed_tokens = []
+        if query_text:
+            tokens = [t.strip().lower() for t in query_text.split() if len(t.strip()) > 1]
+            for t in tokens:
+                if t.endswith("ies") and len(t) > 5:
+                    stemmed_tokens.append(t[:-3] + "y")
+                elif t.endswith("es") and len(t) > 4:
+                    stemmed_tokens.append(t[:-2])
+                elif t.endswith("s") and not t.endswith("ss") and len(t) > 3:
+                    stemmed_tokens.append(t[:-1])
+                else:
+                    stemmed_tokens.append(t)
+
+            if stemmed_tokens:
+                from sqlalchemy import or_
+                name_filters = [Product.name.ilike(f"%{t}%") for t in stemmed_tokens]
+                cat_filters = [Product.category.ilike(f"%{t}%") for t in stemmed_tokens]
+                desc_filters = [Product.description.ilike(f"%{t}%") for t in stemmed_tokens]
+
+                keyword_results = (
+                    self.db.query(Product.id)
+                    .filter(or_(*name_filters, *cat_filters, *desc_filters))
+                    .limit(200)
+                    .all()
+                )
+                keyword_ids = {pid[0] for pid in keyword_results}
+
+                # Merge keyword matching IDs
+                for kid in keyword_ids:
+                    if kid not in score_map:
+                        product_ids.append(kid)
+                        score_map[kid] = 0.20  # default baseline semantic score
+
+        if not product_ids:
+            return []
 
         products = (
             self.db.query(Product)
@@ -233,18 +271,25 @@ class SearchService:
 
             base_score = score_map.get(pid, 0.0)
 
-            # Category-match bonus (small nudge)
-            cat_bonus = 0.0
-            if dominant_category and product.category and product.category == dominant_category:
-                cat_bonus = 0.02
+            # Keyword / Lexical boost
+            keyword_boost = 0.0
+            if query_text and stemmed_tokens:
+                # 1. Exact/Partial category match
+                if product.category:
+                    cat_lower = product.category.lower()
+                    if query_text.lower() == cat_lower:
+                        keyword_boost += 0.30
+                    else:
+                        cat_matches = sum(1 for t in stemmed_tokens if t in cat_lower)
+                        keyword_boost += 0.25 * (cat_matches / len(stemmed_tokens))
 
-            # Price-relevance bonus (closer to median → tiny boost)
-            price_bonus = 0.0
-            if median_price and product.price is not None and median_price > 0:
-                price_diff_ratio = abs(product.price - median_price) / median_price
-                price_bonus = max(0.0, 0.01 * (1 - price_diff_ratio))
+                # 2. Name token match
+                if product.name:
+                    name_lower = product.name.lower()
+                    name_matches = sum(1 for t in stemmed_tokens if t in name_lower)
+                    keyword_boost += 0.15 * (name_matches / len(stemmed_tokens))
 
-            final_score = base_score + cat_bonus + price_bonus
+            final_score = base_score + keyword_boost
 
             # Convert to percentage clamped 0-100
             pct = max(0.0, min(100.0, final_score * 100))

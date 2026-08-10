@@ -42,9 +42,11 @@ client.interceptors.response.use(
 /**
  * Search for products by uploading an image
  */
-export async function searchByImage(file) {
+export async function searchByImage(file, { topK = 10, category = null } = {}) {
   const formData = new FormData()
   formData.append('file', file)
+  formData.append('top_k', topK)
+  if (category) formData.append('category', category)
   const response = await client.post('/api/search/image', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
@@ -54,10 +56,13 @@ export async function searchByImage(file) {
 /**
  * Search with both image and text query (multimodal)
  */
-export async function searchMultimodal(file, text) {
+export async function searchMultimodal(file, text, { imageWeight = 0.7, topK = 10, category = null } = {}) {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('text', text)
+  formData.append('image_weight', imageWeight)
+  formData.append('top_k', topK)
+  if (category) formData.append('category', category)
   const response = await client.post('/api/search/multimodal', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
@@ -67,9 +72,11 @@ export async function searchMultimodal(file, text) {
 /**
  * Search by text description only
  */
-export async function searchByText(text) {
+export async function searchByText(text, { topK = 10, category = null } = {}) {
   const formData = new FormData()
   formData.append('text', text)
+  formData.append('top_k', topK)
+  if (category) formData.append('category', category)
   const response = await client.post('/api/search/text', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
@@ -103,6 +110,14 @@ export async function getSimilarProducts(id, limit = 8) {
  */
 export async function getProducts(params = {}) {
   const response = await client.get('/api/products/', { params })
+  return response.data
+}
+
+/**
+ * Get total product count
+ */
+export async function getProductsCount() {
+  const response = await client.get('/api/products/count')
   return response.data
 }
 
