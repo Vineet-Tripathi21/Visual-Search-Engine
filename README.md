@@ -7,7 +7,7 @@
 [![FAISS](https://img.shields.io/badge/FAISS-1.8-4B8BBE?logo=facebook)](https://github.com/facebookresearch/faiss)
 [![License](https://img.shields.io/badge/License-MIT-green)](#license)
 
-A production-ready AI-powered visual search engine that leverages **OpenCLIP** (ViT-B-32), **PEFT LoRA fine-tuning**, and **FAISS** (Facebook AI Similarity Search) to enable semantic image-based and hybrid text product discovery.
+An AI-powered visual search engine that leverages **OpenCLIP** (ViT-B-32), **PEFT LoRA fine-tuning**, and **FAISS** (Facebook AI Similarity Search) to enable semantic image-based and hybrid text product discovery.
 
 ---
 
@@ -17,7 +17,7 @@ This project demonstrates end-to-end machine learning in production:
 
 1. **User uploads an image or types text** → Query is processed and encoded.
 2. **LoRA Fine-tuned CLIP Model** → Converts input to a 512-dimensional semantic embedding.
-3. **FAISS Index** → Performs sub-millisecond similarity search on 19,000+ product vectors.
+3. **FAISS Index** → Performs exact similarity search over 19,000+ product vectors.
 4. **Hybrid Ranker** → Merges SQL database keyword matches with CLIP vector cosine similarities.
 5. **Results** → Returns top-K products sorted by relevance scores.
 
@@ -52,8 +52,21 @@ This project demonstrates end-to-end machine learning in production:
 | **Avg. Search Time** | ~1-2s (CPU), <100ms (GPU) |
 | **FAISS Index Size** | ~38 MB |
 | **LoRA Adapter Weights**| ~4.9 MB (trains in under 2 minutes on GPU) |
-| **Search Algorithm** | O(1) with IndexFlatIP |
+| **Search Algorithm** | Exact brute-force inner product (`IndexFlatIP`), O(N) |
 | **Database** | PostgreSQL 15+ / SQLite |
+
+### Does the fine-tune help?
+
+`evaluate_clip_lora.py` compares base CLIP with the LoRA adapter on the 299 rows the training script holds out (10% validation split, `random_state=42`). Recall@K = how often the correct match is in the top K.
+
+| Task | Model | R@1 | R@5 | R@10 |
+|------|-------|-----|-----|------|
+| Text → Image | Base CLIP | 0.381 | 0.649 | 0.753 |
+| Text → Image | **+ LoRA** | **0.435** | **0.756** | **0.886** |
+| Image → Text | Base CLIP | 0.371 | 0.679 | 0.813 |
+| Image → Text | **+ LoRA** | **0.452** | **0.793** | **0.906** |
+
+The LoRA adapter puts the right product in the top 10 for 89% of text queries, up from 75%.
 
 ---
 
@@ -86,7 +99,7 @@ This project demonstrates end-to-end machine learning in production:
     ┌─────────────────┐
     │ FAISS Service   │
     │ Vector Search   │
-    │ O(1) Lookup     │
+    │ Exact (Flat IP) │
     └─────────────────┘
 ```
 
@@ -145,26 +158,40 @@ python -m scripts.prepare_training_data --limit 3000
 python ..\train_clip_lora.py --csv data/train_local.csv --image_col image_path --text_col text --epochs 4 --batch_size 32 --lr 5e-5 --output data/clip_lora_finetuned
 ```
 
-**5. Build the FAISS Search Index**
+**5. Evaluate the Fine-Tune (Optional)**
+```bash
+# Recall@K of base CLIP vs. the LoRA adapter on the held-out split
+python ..\evaluate_clip_lora.py --csv data/train_local.csv --lora data/clip_lora_finetuned
+```
+
+**6. Build the FAISS Search Index**
 ```bash
 # Generate CLIP embeddings for all 20,000 products using the new model weights
 python -m scripts.generate_embeddings
 ```
 
-**6. Start Backend**
+**7. Start Backend**
 ```bash
 # Start FastAPI server
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 Backend API Docs: http://127.0.0.1:8000/docs
 
-**7. Frontend Setup** (new terminal)
+**8. Frontend Setup** (new terminal)
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 Frontend Web App: http://localhost:5173
+
+**9. Run the Tests**
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest tests -q
+```
+The tests use a fake CLIP model and a temporary SQLite database, so they run in about a second with no downloads. GitHub Actions runs them, a `pip-audit` dependency check and the frontend build on every push.
 
 ---
 
@@ -189,7 +216,9 @@ Visual-Search-Engine/
 │   │   └── generate_embeddings.py   # Build FAISS index
 │   ├── data/
 │   │   └── clip_lora_finetuned/     # LoRA adapter checkpoint (.safetensors)
-│   └── requirements.txt             # Python dependencies
+│   ├── tests/                       # pytest suite (fake CLIP, temp SQLite)
+│   ├── requirements.txt             # Python dependencies
+│   └── requirements-dev.txt         # Test dependencies
 │
 ├── frontend/                   # React + Vite
 │   ├── src/
@@ -201,6 +230,8 @@ Visual-Search-Engine/
 │   └── package.json
 │
 ├── train_clip_lora.py         # PyTorch LoRA training script
+├── evaluate_clip_lora.py      # Recall@K: base CLIP vs. LoRA
+├── .github/workflows/ci.yml   # Tests, dependency audit, frontend build
 └── README.md                  # This file
 ```
 
@@ -215,7 +246,15 @@ CLIP_PRETRAINED_BASE=openai
 CLIP_LORA_DIR=data/clip_lora_finetuned
 FAISS_INDEX_PATH=data/faiss_index/catalog.index
 UPLOAD_DIR=uploads
+MAX_UPLOAD_SIZE_MB=10
+# Required for /api/admin/* (sent as the X-Admin-Key header); empty disables the admin API.
+# Generate one: python -c "import secrets; print(secrets.token_urlsafe(32))"
+ADMIN_API_KEY=
 ```
+
+## 🔒 Security
+- **Admin API:** every `/api/admin/*` route needs the `X-Admin-Key` header. The admin dashboard asks for the key once per browser tab.
+- **Uploads:** files are decoded with Pillow to confirm they are real images, capped at `MAX_UPLOAD_SIZE_MB`, and saved with the extension of their actual format, so nothing but images is served from `/uploads`.
 
 ---
 
@@ -225,9 +264,10 @@ UPLOAD_DIR=uploads
 CLIP maps **images and text into the same 512-dimensional vector space**. This allows us to compare natural language text strings against product catalog images.
 
 ### 2. Lexical / Keyword Matching
-To prevent purely visual search from bringing up false positive items (such as game controllers when searching for the word "watch"), the orchestrator in [search_service.py](file:///c:/Users/Vineet/Desktop/Amazon%20Project/backend/app/services/search_service.py) does the following:
-* Splits the search term into tokens and applies **lightweight plural stemming** (e.g. matching "watches" $\to$ "watch").
-* Queries the database using SQL `ILIKE` clauses on product categories and names.
+To prevent purely visual search from bringing up false positive items (such as game controllers when searching for the word "watch"), the orchestrator in [search_service.py](backend/app/services/search_service.py) does the following:
+* Splits the search term into words and applies **lightweight plural stemming** (e.g. matching "watches" $\to$ "watch").
+* Finds products whose name, category or description contain those **whole words** ("car" matches "cars" but not "card").
+* Gives keyword-only matches their **real CLIP similarity** to the query, so they are ranked on the same scale as vector hits.
 
 ### 3. Combining Scores
 The search service calculates the final score for each candidate:
