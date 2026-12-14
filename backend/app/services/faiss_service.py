@@ -104,6 +104,20 @@ class FAISSService:
             results.append((int(pid), float(score)))
         return results
 
+    def score_ids(self, query_vector: np.ndarray, product_ids: List[int]) -> dict:
+        """
+        Return ``{product_id: similarity}`` for just these IDs.
+
+        Products that have no vector in the index are left out.
+        """
+        if self._index is None or self._index.ntotal == 0 or not product_ids:
+            return {}
+        query_vector = np.ascontiguousarray(query_vector.reshape(1, -1), dtype=np.float32)
+        selector = faiss.IDSelectorBatch(np.array(product_ids, dtype=np.int64))
+        params = faiss.SearchParameters(sel=selector)
+        scores, ids = self._index.search(query_vector, len(product_ids), params=params)
+        return {int(pid): float(s) for s, pid in zip(scores[0], ids[0]) if pid != -1}
+
     def add_vector(self, embedding: np.ndarray, product_id: int) -> None:
         """Add a single vector to the existing index."""
         if self._index is None:

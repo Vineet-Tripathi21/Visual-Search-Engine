@@ -91,7 +91,7 @@ class CLIPService:
                         logger.warning("Could not load LoRA adapter weights (%s). Trying to load state_dict...", e)
                         pt_file = f"{found_lora}.pt"
                         if os.path.exists(pt_file):
-                            state_dict = torch.load(pt_file, map_location=self._device)
+                            state_dict = torch.load(pt_file, map_location=self._device, weights_only=True)
                             model.load_state_dict(state_dict)
                             logger.info("Successfully loaded full fine-tuned state_dict weights.")
                 else:

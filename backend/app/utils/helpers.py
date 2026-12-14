@@ -2,26 +2,29 @@
 General-purpose helper utilities.
 """
 
+import io
 import os
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Optional
+
+from PIL import Image
 
 from app.config import settings
 
 
-def generate_unique_filename(original_filename: str) -> str:
-    """
-    Return a collision-free filename by prepending a timestamp and short UUID.
+# Formats we accept, mapped to the extension the file is saved with.
+ALLOWED_IMAGE_FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif", "BMP": ".bmp"}
 
-    Example: ``20240615_143022_a1b2c3d4_photo.jpg``
+
+def generate_unique_filename(extension: str) -> str:
     """
-    stem = Path(original_filename).stem
-    suffix = Path(original_filename).suffix
+    Return a collision-free filename from a timestamp and short UUID.
+
+    Example: ``20240615_143022_a1b2c3d4.jpg``
+    """
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    short_id = uuid.uuid4().hex[:8]
-    return f"{ts}_{short_id}_{stem}{suffix}"
+    return f"{ts}_{uuid.uuid4().hex[:8]}{extension}"
 
 
 def ensure_upload_dir() -> str:
@@ -30,16 +33,28 @@ def ensure_upload_dir() -> str:
     return settings.UPLOAD_DIR
 
 
-def save_upload_file(file_bytes: bytes, original_filename: str) -> str:
+def save_upload_file(file_bytes: bytes) -> str:
     """
-    Persist uploaded bytes to the uploads directory.
+    Check that the bytes are a real image within the size limit, then save them.
 
+    The extension comes from the decoded image format, never the client's
+    filename, so nothing but images is ever served back from /uploads.
+    Raises ValueError with a user-facing message if the file is rejected.
     Returns the root-relative path to the saved file with forward slashes.
     """
-    upload_dir = ensure_upload_dir()
-    safe_name = generate_unique_filename(original_filename)
-    dest = os.path.join(upload_dir, safe_name)
-    with open(dest, "wb") as f:
+    if len(file_bytes) > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+        raise ValueError(f"Image is larger than {settings.MAX_UPLOAD_SIZE_MB} MB.")
+    try:
+        with Image.open(io.BytesIO(file_bytes)) as img:
+            fmt = img.format
+            img.verify()
+    except Exception:
+        raise ValueError("Uploaded file is not a valid image.")
+    if fmt not in ALLOWED_IMAGE_FORMATS:
+        raise ValueError(f"Unsupported image format: {fmt}.")
+
+    safe_name = generate_unique_filename(ALLOWED_IMAGE_FORMATS[fmt])
+    with open(os.path.join(ensure_upload_dir(), safe_name), "wb") as f:
         f.write(file_bytes)
     # Return formatted URL path with leading slash and forward slashes
     return f"/uploads/{safe_name}"

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
 
     # File uploads
     UPLOAD_DIR: str = "uploads"
+    MAX_UPLOAD_SIZE_MB: int = 10
+
+    # Admin API key, sent as the X-Admin-Key header. Empty = admin routes disabled.
+    ADMIN_API_KEY: str = ""
 
     # CLIP model (used if USE_OPEN_CLIP is False)
     CLIP_MODEL: str = "openai/clip-vit-base-patch32"

@@ -15,8 +15,19 @@ const client = axios.create({
 })
 
 // Request interceptor
+// Admin routes need the X-Admin-Key header; ask once per browser tab.
 client.interceptors.request.use(
-  (config) => config,
+  (config) => {
+    if (config.url?.startsWith('/api/admin')) {
+      let key = sessionStorage.getItem('adminKey')
+      if (!key) {
+        key = window.prompt('Admin API key') || ''
+        if (key) sessionStorage.setItem('adminKey', key)
+      }
+      config.headers['X-Admin-Key'] = key
+    }
+    return config
+  },
   (error) => Promise.reject(error)
 )
 
@@ -30,6 +41,8 @@ client.interceptors.response.use(
       error.message ||
       'An unexpected error occurred'
 
+    // Drop a wrong admin key so the next admin call asks again
+    if (error.response?.status === 401) sessionStorage.removeItem('adminKey')
     console.error('API Error:', message)
     return Promise.reject({ message, status: error.response?.status })
   }
