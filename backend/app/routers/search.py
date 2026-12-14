@@ -55,15 +55,11 @@ def search_by_image(
     if not faiss_service.is_ready:
         raise HTTPException(status_code=503, detail="FAISS index is not loaded yet.")
 
-    # Validate file type
-    content_type = file.content_type or ""
-    if not content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail=f"Uploaded file is not an image (got {content_type}).")
-
-    # Save uploaded file
+    # Validate (real image, size limit) and save the upload
     try:
-        file_bytes = file.file.read()
-        image_path = save_upload_file(file_bytes, file.filename or "upload.jpg")
+        image_path = save_upload_file(file.file.read())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         logger.error("Failed to save uploaded file: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to save uploaded image.")
@@ -119,13 +115,11 @@ def search_multimodal(
     if not faiss_service.is_ready:
         raise HTTPException(status_code=503, detail="FAISS index is not loaded yet.")
 
-    content_type = file.content_type or ""
-    if not content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail=f"Uploaded file is not an image (got {content_type}).")
-
+    # Validate (real image, size limit) and save the upload
     try:
-        file_bytes = file.file.read()
-        image_path = save_upload_file(file_bytes, file.filename or "upload.jpg")
+        image_path = save_upload_file(file.file.read())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         logger.error("Failed to save uploaded file: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to save uploaded image.")

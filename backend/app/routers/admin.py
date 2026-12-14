@@ -4,9 +4,10 @@ Admin router – product management, embedding generation, and analytics.
 
 import json
 import logging
+import secrets
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -27,7 +28,15 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/admin", tags=["Admin"])
+def require_admin_key(x_admin_key: Optional[str] = Header(default=None)) -> None:
+    """Reject requests without the configured admin key."""
+    if not settings.ADMIN_API_KEY:
+        raise HTTPException(status_code=503, detail="Admin API is disabled: set ADMIN_API_KEY in .env.")
+    if not x_admin_key or not secrets.compare_digest(x_admin_key, settings.ADMIN_API_KEY):
+        raise HTTPException(status_code=401, detail="Missing or invalid X-Admin-Key header.")
+
+
+router = APIRouter(prefix="/api/admin", tags=["Admin"], dependencies=[Depends(require_admin_key)])
 
 
 # ------------------------------------------------------------------
@@ -59,11 +68,10 @@ def create_product(
     # Handle image upload vs. URL
     final_image_url = image_url
     if image is not None:
-        content_type = image.content_type or ""
-        if not content_type.startswith("image/"):
-            raise HTTPException(status_code=400, detail="Uploaded file is not an image.")
-        file_bytes = image.file.read()
-        final_image_url = save_upload_file(file_bytes, image.filename or "product.jpg")
+        try:
+            final_image_url = save_upload_file(image.file.read())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     product = Product(
         name=name,
