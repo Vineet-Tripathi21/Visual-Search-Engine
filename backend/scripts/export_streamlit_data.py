@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import sys
+import faiss
+import numpy as np
 
 # Ensure backend package is importable
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -66,19 +68,51 @@ def main():
             json.dump(catalog_list, f, indent=2, ensure_ascii=False)
         print(f"[OK] Successfully wrote {len(catalog_list)} products to catalog.json.")
 
-        # 4. Copy FAISS index
-        src_index = os.path.join("data", "faiss_index", "catalog.index")
-        if not os.path.isfile(src_index):
-            # Try alternate path
-            src_index = os.path.join(os.path.dirname(__file__), "..", "data", "faiss_index", "catalog.index")
+        # 4. Copy and slice FAISS index to match exported products
+        src_index_path = os.path.join("data", "faiss_index", "catalog.index")
+        if not os.path.isfile(src_index_path):
+            src_index_path = os.path.join(os.path.dirname(__file__), "..", "data", "faiss_index", "catalog.index")
 
-        dest_index = os.path.join(dest_dir, "catalog.index")
-        if os.path.isfile(src_index):
-            print(f"Copying FAISS index from {src_index} to {dest_index}...")
-            shutil.copy2(src_index, dest_index)
-            print("[OK] Successfully copied FAISS index.")
+        dest_index_path = os.path.join(dest_dir, "catalog.index")
+        if os.path.isfile(src_index_path):
+            print(f"Loading base FAISS index from: {src_index_path}")
+            src_index = faiss.read_index(src_index_path)
+            
+            # Extract and align vectors
+            src_ids = faiss.vector_to_array(src_index.id_map)
+            base_index = src_index.index
+            
+            # Map product_id -> vector sequential index in base index
+            id_to_pos = {int(pid): i for i, pid in enumerate(src_ids)}
+            
+            # We want to build an index containing only vectors for the exported products
+            exported_ids = {p["id"] for p in catalog_list}
+            
+            filtered_embeddings = []
+            filtered_ids = []
+            
+            for pid in exported_ids:
+                if pid in id_to_pos:
+                    pos = id_to_pos[pid]
+                    vec = base_index.reconstruct(pos)
+                    filtered_embeddings.append(vec)
+                    filtered_ids.append(pid)
+            
+            if filtered_embeddings:
+                print(f"Building sliced FAISS index with {len(filtered_embeddings)} vectors (down from {src_index.ntotal})...")
+                new_embeddings = np.stack(filtered_embeddings).astype(np.float32)
+                new_ids = np.array(filtered_ids, dtype=np.int64)
+                
+                new_base_index = faiss.IndexFlatIP(512)
+                new_index = faiss.IndexIDMap(new_base_index)
+                new_index.add_with_ids(new_embeddings, new_ids)
+                
+                faiss.write_index(new_index, dest_index_path)
+                print(f"[OK] Successfully built and wrote matching FAISS index to {dest_index_path}.")
+            else:
+                print("[WARNING] No products matched between the database export and FAISS index.")
         else:
-            print(f"[WARNING] Warning: Could not find FAISS index at {src_index}. You may need to run generate_embeddings.py first.")
+            print(f"[WARNING] Could not find base FAISS index at {src_index_path}.")
 
     except Exception as exc:
         print(f"[ERROR] Error during export: {exc}")
