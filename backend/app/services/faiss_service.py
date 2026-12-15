@@ -118,6 +118,21 @@ class FAISSService:
         scores, ids = self._index.search(query_vector, len(product_ids), params=params)
         return {int(pid): float(s) for s, pid in zip(scores[0], ids[0]) if pid != -1}
 
+    def ids(self) -> set:
+        """Product IDs that already have a vector."""
+        if self._index is None:
+            return set()
+        return set(faiss.vector_to_array(self._index.id_map).tolist())
+
+    def add_vectors(self, embeddings: np.ndarray, ids: np.ndarray) -> None:
+        """Add a batch of vectors, creating the index if needed."""
+        if self._index is None:
+            self._index = faiss.IndexIDMap(faiss.IndexFlatIP(EMBEDDING_DIM))
+        self._index.add_with_ids(
+            np.ascontiguousarray(embeddings, dtype=np.float32),
+            np.ascontiguousarray(ids, dtype=np.int64),
+        )
+
     def add_vector(self, embedding: np.ndarray, product_id: int) -> None:
         """Add a single vector to the existing index."""
         if self._index is None:
