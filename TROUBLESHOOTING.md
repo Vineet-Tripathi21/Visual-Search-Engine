@@ -297,7 +297,7 @@ CORS error: Access to XMLHttpRequest has been blocked
 **Solution:**
 ```bash
 # Check backend is running
-curl http://localhost:8000/api/health
+curl http://localhost:8000/health
 
 # Check CORS_ORIGINS in backend/.env
 CORS_ORIGINS=["http://localhost:5173","http://localhost:3000"]
@@ -485,7 +485,7 @@ python app/main.py
 3. **Test individual components:**
    ```bash
    # Test backend API
-   curl http://localhost:8000/api/health
+   curl http://localhost:8000/health
    
    # Test database
    python -m scripts.test_database

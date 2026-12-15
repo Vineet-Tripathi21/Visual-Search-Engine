@@ -20,7 +20,7 @@ This project demonstrates end-to-end machine learning in production:
 1. **User uploads an image or types text** → Query is processed and encoded.
 2. **LoRA Fine-tuned CLIP Model** → Converts input to a 512-dimensional semantic embedding.
 3. **FAISS Index** → Performs exact similarity search over 44,000+ product vectors.
-4. **Hybrid Ranker** → Merges SQL database keyword matches with CLIP vector cosine similarities.
+4. **Hybrid Ranker** → Merges whole-word keyword matches (from an in-memory word index) with CLIP vector cosine similarities.
 5. **Results** → Returns top-K products sorted by relevance scores.
 
 **Use cases:**
@@ -38,7 +38,8 @@ This project demonstrates end-to-end machine learning in production:
 | **Hybrid Text Search** | Combines lexical keyword matching with CLIP semantic similarities for high-accuracy text lookups |
 | **Model Fine-Tuning** | Fine-tune the CLIP vision & text towers on your custom database using LoRA (PEFT) |
 | **Multimodal Search** | Combine image upload + text adjustments with live-influence weight controls |
-| **Real-time Processing** | Image and text search in ~17 ms on GPU (image ~60 ms on CPU) over 44k products |
+| **Similar Products** | "More like this" from a product's stored image vector, no re-encoding (~9 ms) |
+| **Real-time Processing** | Text and image search in under 20 ms on GPU (60–70 ms on CPU) over 44k products |
 | **Dismissible Controls** | Interactive sliders and control panel dismiss automatically when clicking outside |
 | **Responsive UI** | Beautiful modern glassmorphism web interface built with React & Tailwind CSS |
 
@@ -51,7 +52,7 @@ This project demonstrates end-to-end machine learning in production:
 | **Catalog Size** | 44,129 Amazon products across 40 categories |
 | **Encoded Images** | 44,108 vectors indexed (21 images could not be downloaded) |
 | **Vector Dimensions** | 512-d (CLIP ViT-B/32) |
-| **Search Time** (median, 44k products) | Image: ~17 ms (GPU), ~60 ms (CPU). Text: ~17 ms (GPU) |
+| **Search Time** (median, 44k products) | Text: 19 ms GPU / 61 ms CPU. Image: 18 ms GPU / 71 ms CPU. Image + text: 34 ms GPU. Similar products: 9 ms |
 | **FAISS Index Size** | ~91 MB |
 | **LoRA Adapter Weights**| ~4.9 MB (4 epochs on ~3,000 pairs: ~2.5 min on an RTX 4060 laptop GPU) |
 | **Search Algorithm** | Exact brute-force inner product (`IndexFlatIP`), O(N) |
