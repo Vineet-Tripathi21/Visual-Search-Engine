@@ -214,8 +214,10 @@ backend/
 │   ├── routers/         # API endpoints
 │   └── services/        # CLIP, FAISS, Search logic
 ├── scripts/
-│   ├── seed_database.py # Load products from JSON
-│   └── generate_embeddings.py
+│   ├── seed_database.py         # Load products from JSON
+│   ├── import_kaggle_dataset.py # Balanced catalog from the Kaggle dataset
+│   ├── generate_embeddings.py   # Embed products missing from the index (--rebuild for all)
+│   └── export_streamlit_data.py # Data for the Streamlit demo
 ├── data/
 │   ├── catalog.json     # Product data
 │   └── faiss_index/     # Vector search index

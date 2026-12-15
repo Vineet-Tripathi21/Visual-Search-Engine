@@ -254,7 +254,8 @@ Failed: 17 products ✗
 # 1. Fix image URLs in catalog.json
 # 2. Or skip those products
 
-# Re-run generation
+# Re-run generation: it only embeds products missing from the index,
+# so it retries the failed ones and skips everything already indexed
 python -m scripts.generate_embeddings
 ```
 

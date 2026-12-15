@@ -9,6 +9,8 @@
 
 An AI-powered visual search engine that leverages **OpenCLIP** (ViT-B-32), **PEFT LoRA fine-tuning**, and **FAISS** (Facebook AI Similarity Search) to enable semantic image-based and hybrid text product discovery.
 
+**▶ Live demo:** https://app-demo-xdge6qylmq9nvhkcagvnw6.streamlit.app/ (Streamlit version of the same search: 26.5k products, same LoRA model and ranking; the first load can take a minute while it wakes up)
+
 ---
 
 ## 🎯 Overview
@@ -17,7 +19,7 @@ This project demonstrates end-to-end machine learning in production:
 
 1. **User uploads an image or types text** → Query is processed and encoded.
 2. **LoRA Fine-tuned CLIP Model** → Converts input to a 512-dimensional semantic embedding.
-3. **FAISS Index** → Performs exact similarity search over 19,000+ product vectors.
+3. **FAISS Index** → Performs exact similarity search over 44,000+ product vectors.
 4. **Hybrid Ranker** → Merges SQL database keyword matches with CLIP vector cosine similarities.
 5. **Results** → Returns top-K products sorted by relevance scores.
 
@@ -46,11 +48,11 @@ This project demonstrates end-to-end machine learning in production:
 
 | Metric | Value |
 |--------|-------|
-| **Catalog Size** | 20,150 products |
-| **Encoded Images** | 19,027 vectors successfully indexed |
+| **Catalog Size** | 44,129 Amazon products across 40 categories |
+| **Encoded Images** | 44,108 vectors indexed (21 images could not be downloaded) |
 | **Vector Dimensions** | 512-d (CLIP ViT-B/32) |
 | **Avg. Search Time** | ~1-2s (CPU), <100ms (GPU) |
-| **FAISS Index Size** | ~38 MB |
+| **FAISS Index Size** | ~91 MB |
 | **LoRA Adapter Weights**| ~4.9 MB (trains in under 2 minutes on GPU) |
 | **Search Algorithm** | Exact brute-force inner product (`IndexFlatIP`), O(N) |
 | **Database** | PostgreSQL 15+ / SQLite |
@@ -145,8 +147,15 @@ cp .env.example .env
 # Create PostgreSQL database
 psql -U postgres -c "CREATE DATABASE visual_search;"
 
-# Seed products from catalog
+# Option A: small sample catalog from data/catalog.json
 python -m scripts.seed_database
+
+# Option B: the full catalog from the Kaggle "Amazon Products 2023" dataset.
+# Takes the 800 most-reviewed products from each of 30 shopping categories
+# (watches, handbags, lamps, headphones, toys, ...) and embeds them.
+python -m scripts.import_kaggle_dataset
+# Pick your own mix:
+python -m scripts.import_kaggle_dataset --per-category 500 --category "Backpacks" --category "Wall Art"
 ```
 
 **4. Train Custom CLIP Model with LoRA (Optional)**
@@ -166,9 +175,13 @@ python ..\evaluate_clip_lora.py --csv data/train_local.csv --lora data/clip_lora
 
 **6. Build the FAISS Search Index**
 ```bash
-# Generate CLIP embeddings for all 20,000 products using the new model weights
+# Embed every product that is not in the index yet
 python -m scripts.generate_embeddings
+
+# Re-embed everything (e.g. after retraining the LoRA adapter)
+python -m scripts.generate_embeddings --rebuild
 ```
+Images are downloaded and embedded in chunks of 512, and the index is saved after each chunk, so memory stays flat and an interrupted run picks up where it stopped. Embedding ~25k new products takes about 7 minutes on an RTX 4060.
 
 **7. Start Backend**
 ```bash
@@ -212,8 +225,10 @@ Visual-Search-Engine/
 │   │       ├── faiss_service.py     # Vector search index management
 │   │       └── search_service.py    # Hybrid search orchestrator
 │   ├── scripts/
+│   │   ├── import_kaggle_dataset.py # Import a balanced catalog from the Kaggle dataset
 │   │   ├── prepare_training_data.py # Query database & download images
-│   │   └── generate_embeddings.py   # Build FAISS index
+│   │   ├── generate_embeddings.py   # Build / extend the FAISS index
+│   │   └── export_streamlit_data.py # Export catalog + index for the Streamlit demo
 │   ├── data/
 │   │   └── clip_lora_finetuned/     # LoRA adapter checkpoint (.safetensors)
 │   ├── tests/                       # pytest suite (fake CLIP, temp SQLite)
@@ -255,6 +270,18 @@ ADMIN_API_KEY=
 ## 🔒 Security
 - **Admin API:** every `/api/admin/*` route needs the `X-Admin-Key` header. The admin dashboard asks for the key once per browser tab.
 - **Uploads:** files are decoded with Pillow to confirm they are real images, capped at `MAX_UPLOAD_SIZE_MB`, and saved with the extension of their actual format, so nothing but images is served from `/uploads`.
+
+---
+
+## 🌐 Streamlit Demo
+
+The [live demo](https://app-demo-xdge6qylmq9nvhkcagvnw6.streamlit.app/) lives in its own repo ([STREAMLIT-DEMO](https://github.com/Vineet-Tripathi21/STREAMLIT-DEMO)). It uses the same LoRA model and the same keyword-boosted ranking, with the catalog and index exported from this backend:
+
+```bash
+cd backend
+python -m scripts.export_streamlit_data --limit 100000 --per-category 800 --dest_dir ../../streamlit_demo
+```
+`--per-category` caps each category so no single one dominates, and keeps `catalog.index` (~52 MB) under GitHub's 100 MB file limit. Commit `catalog.json` and `catalog.index` in the demo repo and push; Streamlit Cloud redeploys and reloads the new data.
 
 ---
 
