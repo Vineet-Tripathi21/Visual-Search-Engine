@@ -10,12 +10,12 @@ export const ProductCard = ({ product, index = 0, onQuickView, showMatch = false
       className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/60 bg-white shadow-sm transition-transform duration-300 ease-out hover:-translate-y-1 hover:shadow-xl"
       data-testid={`product-card-${product.id}`}
     >
-      <div className="relative aspect-[4/5] overflow-hidden bg-slate-100">
+      <div className="relative aspect-square overflow-hidden bg-white">
         <img
           src={product.image_url}
           alt={product.name}
           loading="lazy"
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          className="h-full w-full object-contain p-3 transition-transform duration-500 group-hover:scale-105"
         />
         {showMatch && product.match_score != null && (
           <div

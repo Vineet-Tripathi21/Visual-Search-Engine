@@ -39,8 +39,8 @@ export const QuickViewModal = ({ open, onClose, product, queryPreview, queryText
             <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.2em] text-indigo-500">
               <ArrowLeftRight className="h-3.5 w-3.5" /> Best Match
             </div>
-            <div className="overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200">
-              <img src={product.image_url} alt={product.name} className="h-64 w-full object-cover" />
+            <div className="overflow-hidden rounded-xl bg-white ring-1 ring-slate-200">
+              <img src={product.image_url} alt={product.name} className="h-64 w-full object-contain p-2" />
             </div>
             <Badge className="mt-4 w-fit bg-slate-100 text-slate-600 hover:bg-slate-100">
               {product.category}
