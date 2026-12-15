@@ -4,11 +4,13 @@ CLIP encoding service – wraps open_clip or HF transformers CLIPModel.
 Loaded once at application startup and shared across requests via app.state.
 """
 
+import io
 import logging
 import os
 from typing import Optional, Union
 
 import numpy as np
+import requests
 import torch
 from PIL import Image
 
@@ -126,7 +128,11 @@ class CLIPService:
         return (vec / norm).astype(np.float32)
 
     def _open_image(self, image_input: Union[str, Image.Image]) -> Image.Image:
-        """Accept a file-system path or an already-opened PIL Image."""
+        """Accept an http(s) URL, a file-system path or an already-opened PIL Image."""
+        if isinstance(image_input, str) and image_input.startswith(("http://", "https://")):
+            response = requests.get(image_input, timeout=15)
+            response.raise_for_status()
+            return Image.open(io.BytesIO(response.content)).convert("RGB")
         if isinstance(image_input, str):
             path_str = image_input
             # Normalize backslashes to forward slashes

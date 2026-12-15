@@ -124,6 +124,13 @@ class FAISSService:
             return set()
         return set(faiss.vector_to_array(self._index.id_map).tolist())
 
+    def get_vector(self, product_id: int) -> Optional[np.ndarray]:
+        """The stored embedding of a product, or None if it has no vector."""
+        if self._index is None:
+            return None
+        pos = np.flatnonzero(faiss.vector_to_array(self._index.id_map) == product_id)
+        return self._index.index.reconstruct(int(pos[0])) if len(pos) else None
+
     def add_vectors(self, embeddings: np.ndarray, ids: np.ndarray) -> None:
         """Add a batch of vectors, creating the index if needed."""
         if self._index is None:

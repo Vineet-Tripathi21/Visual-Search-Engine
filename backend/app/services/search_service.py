@@ -169,8 +169,9 @@ class SearchService:
         """
         Find products visually similar to an existing catalog product.
 
-        Encodes the product's stored image_url (or a placeholder) and
-        runs a FAISS search, then drops the query product from results.
+        Uses the product's stored FAISS vector (same model, same image), so no
+        download or re-encoding; encodes image_url only if it has no vector.
+        Drops the query product from results.
         """
         product = self.db.query(Product).filter(Product.id == product_id).first()
         if product is None:
@@ -180,7 +181,13 @@ class SearchService:
             logger.warning("Product %d has no image_url – cannot find similar.", product_id)
             return []
 
-        embedding = self.clip.encode_image(product.image_url)
+        embedding = self.faiss.get_vector(product_id)
+        if embedding is None:
+            try:
+                embedding = self.clip.encode_image(product.image_url)
+            except Exception as exc:
+                logger.warning("Product %d image could not be encoded: %s", product_id, exc)
+                return []
         raw_results = self.faiss.search(embedding, top_k=(top_k + 1) * 5)
 
         # Remove the query product itself from results

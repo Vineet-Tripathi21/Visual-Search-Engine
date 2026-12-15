@@ -83,6 +83,21 @@ def test_products_added_or_deleted_by_admin_show_up_in_text_search(client, monke
     assert "Zebra Print Mug" not in names()
 
 
+def test_similar_products_use_the_stored_vector_and_skip_the_product_itself(client):
+    # Catalog image files don't exist, so this only works from the stored FAISS vector.
+    r = client.get("/api/products/2/similar", params={"top_k": 3})
+    assert r.status_code == 200, r.text
+    ids = [x["product"]["id"] for x in r.json()]
+    assert ids and 2 not in ids
+
+
+def test_faiss_get_vector_returns_the_stored_embedding(client):
+    from tests.conftest import CATALOG
+    faiss_svc = client.app.state.faiss_service
+    assert np.allclose(faiss_svc.get_vector(3), CATALOG[3][2])
+    assert faiss_svc.get_vector(999) is None
+
+
 # --- admin auth ------------------------------------------------------------
 
 def test_admin_requires_key(client):
