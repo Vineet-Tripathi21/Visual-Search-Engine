@@ -3,7 +3,8 @@ Generate CLIP embeddings for every product in the database and build
 a FAISS index.
 
 Usage (from the backend/ directory):
-    python -m scripts.generate_embeddings
+    python -m scripts.generate_embeddings            # embed only products missing from the index
+    python -m scripts.generate_embeddings --rebuild  # re-embed everything
 
 The script will:
 1. Load the CLIP model.
@@ -78,86 +79,63 @@ def load_image(source: str) -> Image.Image:
         return Image.open(path_str).convert("RGB")
 
 
-def main() -> None:
+def main(rebuild: bool = False, chunk_size: int = 512) -> None:
+    import concurrent.futures
+
     print("=" * 60)
     print("  CLIP Embedding Generator")
     print("=" * 60)
 
-    # 1. Init DB & load products
     init_db()
     db = SessionLocal()
-    products = db.query(Product).filter(Product.image_url.isnot(None)).all()
-    print(f"\nFound {len(products)} product(s) with image URLs.\n")
+    products = [(p.id, p.image_url) for p in db.query(Product).filter(Product.image_url.isnot(None))]
+    db.close()
 
+    index_path = settings.FAISS_INDEX_PATH
+    faiss_svc = FAISSService()
+    if rebuild:
+        faiss_svc._index = None
+    elif faiss_svc.load_index(index_path):
+        have = faiss_svc.ids()
+        products = [p for p in products if p[0] not in have]
+        print(f"Index already has {len(have)} vectors.")
+    print(f"\n{len(products)} product(s) to embed.\n")
     if not products:
-        print("Nothing to do – no products with images in the database.")
-        db.close()
         return
 
-    # 2. Load CLIP model
     clip = CLIPService()
     clip.load_model()
 
-    # 3. Encode all images
-    import concurrent.futures
-
     def download_and_load(prod):
         try:
-            return prod.id, load_image(prod.image_url)
+            return prod[0], load_image(prod[1])
         except Exception:
-            return prod.id, None
+            return prod[0], None
 
-    print("Downloading product images in parallel (using ThreadPool)...")
-    images_map = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as executor:
-        futures = {executor.submit(download_and_load, p): p for p in products}
-        for future in tqdm(concurrent.futures.as_completed(futures), total=len(products), desc="Downloading images", unit="img"):
-            prod_id, img = future.result()
-            if img is not None:
-                images_map[prod_id] = img
+    # Chunks keep memory flat; saving after each chunk means a rerun resumes where it stopped.
+    added = failed = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as executor, tqdm(total=len(products), unit="img") as bar:
+        for start in range(0, len(products), chunk_size):
+            embeddings, ids = [], []
+            for prod_id, img in executor.map(download_and_load, products[start:start + chunk_size]):
+                bar.update(1)
+                if img is None:
+                    failed += 1
+                    continue
+                try:
+                    embeddings.append(clip.encode_image(img))
+                    ids.append(prod_id)
+                except Exception as exc:
+                    failed += 1
+                    tqdm.write(f"  ⚠ product_id={prod_id} FAILED: {exc}")
+            if ids:
+                faiss_svc.add_vectors(np.stack(embeddings), np.array(ids))
+                faiss_svc.save_index(index_path)
+                added += len(ids)
 
-    print(f"\nSuccessfully downloaded {len(images_map)} images. Encoding them with CLIP...")
-
-    embeddings_list: list = []
-    ids_list: list = []
-    failed = len(products) - len(images_map)
-
-    for product in tqdm(products, desc="Encoding products", unit="img"):
-        if product.id not in images_map:
-            continue
-        try:
-            img = images_map[product.id]
-            embedding = clip.encode_image(img)
-            embeddings_list.append(embedding)
-            ids_list.append(product.id)
-        except Exception as exc:
-            failed += 1
-            tqdm.write(f"  ⚠ product_id={product.id} FAILED ({product.image_url}): {exc}")
-
-    db.close()
-
-    print(f"\nEncoded {len(embeddings_list)} / {len(products)} products ({failed} failed).\n")
-
-    if not embeddings_list:
-        print("❌ Could not encode any images. Aborting.")
-        return
-
-    # 4. Build FAISS index
-    embeddings = np.stack(embeddings_list).astype(np.float32)
-    ids = np.array(ids_list, dtype=np.int64)
-
-    faiss_svc = FAISSService()
-    faiss_svc.build_index(embeddings, ids)
-
-    # 5. Save
-    index_path = settings.FAISS_INDEX_PATH
-    os.makedirs(os.path.dirname(index_path), exist_ok=True)
-    faiss_svc.save_index(index_path)
-
-    print(f"✅ FAISS index saved to: {os.path.abspath(index_path)}")
-    print(f"   Vectors: {faiss_svc.total_vectors}")
-    print(f"   Dimension: 512")
+    print(f"\n✅ Added {added} vector(s), {failed} failed. Index now has {faiss_svc.total_vectors} vectors.")
+    print(f"   Saved to: {os.path.abspath(index_path)}")
 
 
 if __name__ == "__main__":
-    main()
+    main(rebuild="--rebuild" in sys.argv)

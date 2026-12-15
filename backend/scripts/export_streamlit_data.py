@@ -3,7 +3,7 @@ Export products from the local PostgreSQL database and copy the FAISS index
 to the streamlit_demo folder.
 
 Usage:
-    python -m scripts.export_streamlit_data --limit 5000
+    python -m scripts.export_streamlit_data --per-category 800
 """
 
 import argparse
@@ -23,6 +23,7 @@ from app.models import Product
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=20150, help="Maximum number of products to export (to avoid memory issues)")
+    parser.add_argument("--per-category", type=int, default=0, help="Cap products per category (0 = no cap) so one category can't dominate the demo")
     parser.add_argument("--dest_dir", default=r"c:\Users\Vineet\Desktop\streamlit_demo", help="Path to streamlit_demo directory")
     args = parser.parse_args()
 
@@ -45,7 +46,16 @@ def main():
         print(f"Total products with images in DB: {total_in_db}")
 
         print(f"Fetching up to {args.limit} products...")
-        products = query.limit(args.limit).all()
+        products = query.order_by(Product.id).all()
+        if args.per_category:
+            counts = {}
+            capped = []
+            for p in products:
+                counts[p.category] = counts.get(p.category, 0) + 1
+                if counts[p.category] <= args.per_category:
+                    capped.append(p)
+            products = capped
+        products = products[:args.limit]
         print(f"Fetched {len(products)} products.")
 
         # 2. Format as JSON list
