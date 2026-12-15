@@ -7,6 +7,7 @@ Handles re-ranking, score formatting, and search-history persistence.
 import json
 import logging
 import re
+from collections import defaultdict
 from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -33,6 +34,35 @@ def _stem(word: str) -> str:
 def _words(text: Optional[str]) -> set:
     """Stemmed whole words of a text, so "car" matches "cars" but not "card"."""
     return {_stem(w) for w in re.findall(r"[a-z0-9]+", (text or "").lower())}
+
+
+# Built once per process from the products table, so a text search needs no table scan.
+# shortcut: per-process cache cleared by the admin create/delete routes; with several
+# workers, or products added by a script, the other processes need a restart.
+_keyword_index = None
+
+
+def invalidate_keyword_index() -> None:
+    global _keyword_index
+    _keyword_index = None
+
+
+def _get_keyword_index(db: Session):
+    """Return (info, inverted): info[id] = (name words, category words, category lower);
+    inverted[word] = ids whose name, category or description contains that whole word."""
+    global _keyword_index
+    if _keyword_index is None:
+        info, inverted = {}, defaultdict(set)
+        for pid, name, category, description in db.query(
+            Product.id, Product.name, Product.category, Product.description
+        ):
+            name_words, cat_words = _words(name), _words(category)
+            info[pid] = (name_words, cat_words, (category or "").lower())
+            for w in name_words | cat_words | _words(description):
+                inverted[w].add(pid)
+        _keyword_index = (info, inverted)
+        logger.info("Keyword index built for %d products.", len(info))
+    return _keyword_index
 
 
 class SearchService:
@@ -204,81 +234,51 @@ class SearchService:
         3. Apply optional category filter.
         4. Add keyword boosts, clamp to 0-100 %, return top-k.
         """
-        product_ids = [pid for pid, _ in raw_results]
         score_map = {pid: score for pid, score in raw_results}
+        info, inverted = _get_keyword_index(self.db)
 
         query_words = {w for w in _words(query_text) if len(w) > 1}
         if query_words:
-            from sqlalchemy import or_
-            # ILIKE is a cheap superset (it matches inside words); whole-word check follows.
-            like = [
-                col.ilike(f"%{w}%")
-                for w in query_words
-                for col in (Product.name, Product.category, Product.description)
-            ]
-            candidates = self.db.query(Product).filter(or_(*like)).limit(200).all()
-            keyword_ids = [
-                p.id for p in candidates
-                if query_words & (_words(p.name) | _words(p.category) | _words(p.description))
-                and p.id not in score_map
-            ]
+            keyword_ids = set().union(*(inverted.get(w, ()) for w in query_words)) - score_map.keys()
             # Score keyword-only matches with the same CLIP similarity as FAISS hits.
             # Products with no vector in the index get 0.
             if keyword_ids and query_embedding is not None:
-                score_map.update(self.faiss.score_ids(query_embedding, keyword_ids))
-            product_ids.extend(keyword_ids)
+                score_map.update(self.faiss.score_ids(query_embedding, list(keyword_ids)))
+            for pid in keyword_ids:
+                score_map.setdefault(pid, 0.0)
 
-        if not product_ids:
-            return []
+        target_cat = filters["category"].lower() if filters and "category" in filters else None
 
-        products = (
-            self.db.query(Product)
-            .filter(Product.id.in_(product_ids))
-            .all()
-        )
-        product_map = {p.id: p for p in products}
-
-        # Apply optional filter
-        if filters and "category" in filters:
-            target_cat = filters["category"].lower()
-            product_map = {
-                pid: p
-                for pid, p in product_map.items()
-                if p.category and p.category.lower() == target_cat
-            }
-
-        scored: List[SearchResult] = []
-        for pid in product_ids:
-            product = product_map.get(pid)
-            if product is None:
+        final_scores = {}
+        for pid, base_score in score_map.items():
+            if pid not in info:  # vector of a product that is no longer in the database
                 continue
-
-            base_score = score_map.get(pid, 0.0)
+            name_words, cat_words, category = info[pid]
+            if target_cat is not None and category != target_cat:
+                continue
 
             # Keyword / Lexical boost (whole words only)
             keyword_boost = 0.0
             if query_words:
-                if product.category:
-                    if query_text.strip().lower() == product.category.lower():
+                if category:
+                    if query_text.strip().lower() == category:
                         keyword_boost += 0.30
                     else:
-                        cat_matches = len(query_words & _words(product.category))
-                        keyword_boost += 0.25 * (cat_matches / len(query_words))
-                name_matches = len(query_words & _words(product.name))
-                keyword_boost += 0.15 * (name_matches / len(query_words))
-
-            final_score = base_score + keyword_boost
+                        keyword_boost += 0.25 * (len(query_words & cat_words) / len(query_words))
+                keyword_boost += 0.15 * (len(query_words & name_words) / len(query_words))
 
             # Convert to percentage clamped 0-100
-            pct = max(0.0, min(100.0, final_score * 100))
+            final_scores[pid] = max(0.0, min(100.0, (base_score + keyword_boost) * 100))
 
-            scored.append(
-                SearchResult(
-                    product=ProductResponse.model_validate(product),
-                    similarity_score=round(pct, 2),
-                )
+        top_ids = sorted(final_scores, key=final_scores.get, reverse=True)[:top_k]
+        if not top_ids:
+            return []
+        products = {p.id: p for p in self.db.query(Product).filter(Product.id.in_(top_ids))}
+        return [
+            SearchResult(
+                product=ProductResponse.model_validate(products[pid]),
+                similarity_score=round(final_scores[pid], 2),
             )
-
-        # Sort descending and take top_k
-        scored.sort(key=lambda r: r.similarity_score, reverse=True)
-        return scored[:top_k]
+            for pid in top_ids
+            if pid in products
+        ]

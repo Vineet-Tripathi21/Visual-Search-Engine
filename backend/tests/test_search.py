@@ -70,6 +70,19 @@ def test_oversized_upload_is_rejected(client, monkeypatch):
     assert r.status_code == 400
 
 
+def test_products_added_or_deleted_by_admin_show_up_in_text_search(client, monkeypatch):
+    monkeypatch.setitem(TEXT_VECTORS, "zebra", TEXT_VECTORS["car"])
+    names = lambda: [r["product"]["name"] for r in client.post("/api/search/text", data={"text": "zebra", "top_k": 10}).json()["results"]]
+    assert "Zebra Print Mug" not in names()
+
+    r = client.post("/api/admin/products", headers=ADMIN, data={"name": "Zebra Print Mug", "category": "Kitchen", "image_url": "/uploads/z.jpg"})
+    assert r.status_code == 201, r.text
+    assert "Zebra Print Mug" in names()  # a stale keyword cache would skip the unknown id
+
+    assert client.delete(f"/api/admin/products/{r.json()['id']}", headers=ADMIN).status_code == 200
+    assert "Zebra Print Mug" not in names()
+
+
 # --- admin auth ------------------------------------------------------------
 
 def test_admin_requires_key(client):

@@ -38,7 +38,7 @@ This project demonstrates end-to-end machine learning in production:
 | **Hybrid Text Search** | Combines lexical keyword matching with CLIP semantic similarities for high-accuracy text lookups |
 | **Model Fine-Tuning** | Fine-tune the CLIP vision & text towers on your custom database using LoRA (PEFT) |
 | **Multimodal Search** | Combine image upload + text adjustments with live-influence weight controls |
-| **Real-time Processing** | Image search in ~17 ms on GPU (~60 ms on CPU) over 44k products |
+| **Real-time Processing** | Image and text search in ~17 ms on GPU (image ~60 ms on CPU) over 44k products |
 | **Dismissible Controls** | Interactive sliders and control panel dismiss automatically when clicking outside |
 | **Responsive UI** | Beautiful modern glassmorphism web interface built with React & Tailwind CSS |
 
@@ -51,7 +51,7 @@ This project demonstrates end-to-end machine learning in production:
 | **Catalog Size** | 44,129 Amazon products across 40 categories |
 | **Encoded Images** | 44,108 vectors indexed (21 images could not be downloaded) |
 | **Vector Dimensions** | 512-d (CLIP ViT-B/32) |
-| **Search Time** (median, 44k products) | Image: ~17 ms (GPU), ~60 ms (CPU). Text: ~120 ms, mostly the database keyword lookup |
+| **Search Time** (median, 44k products) | Image: ~17 ms (GPU), ~60 ms (CPU). Text: ~17 ms (GPU) |
 | **FAISS Index Size** | ~91 MB |
 | **LoRA Adapter Weights**| ~4.9 MB (4 epochs on ~3,000 pairs: ~2.5 min on an RTX 4060 laptop GPU) |
 | **Search Algorithm** | Exact brute-force inner product (`IndexFlatIP`), O(N) |
@@ -293,7 +293,7 @@ CLIP maps **images and text into the same 512-dimensional vector space**. This a
 ### 2. Lexical / Keyword Matching
 To prevent purely visual search from bringing up false positive items (such as game controllers when searching for the word "watch"), the orchestrator in [search_service.py](backend/app/services/search_service.py) does the following:
 * Splits the search term into words and applies **lightweight plural stemming** (e.g. matching "watches" $\to$ "watch").
-* Finds products whose name, category or description contain those **whole words** ("car" matches "cars" but not "card").
+* Finds products whose name, category or description contain those **whole words** ("car" matches "cars" but not "card"), using an in-memory word index built at startup, so there is no database scan per search.
 * Gives keyword-only matches their **real CLIP similarity** to the query, so they are ranked on the same scale as vector hits.
 
 ### 3. Combining Scores

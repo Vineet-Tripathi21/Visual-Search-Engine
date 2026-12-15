@@ -18,9 +18,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import init_db
+from app.database import SessionLocal, init_db
 from app.services.clip_service import CLIPService
 from app.services.faiss_service import FAISSService
+from app.services.search_service import _get_keyword_index
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
 
     # 4. Uploads directory
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+
+    # 5. Keyword index for text search (built now so the first search isn't slow)
+    db = SessionLocal()
+    try:
+        _get_keyword_index(db)
+    finally:
+        db.close()
 
     # Store on app.state so routers can access them via request.app.state
     app.state.clip_service = clip_service

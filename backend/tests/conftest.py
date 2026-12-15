@@ -24,6 +24,7 @@ from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Product  # noqa: E402
 from app.services.clip_service import CLIPService  # noqa: E402
+from app.services.search_service import invalidate_keyword_index  # noqa: E402
 
 DIM = 512
 
@@ -69,6 +70,7 @@ def client():
             db.merge(Product(id=pid, name=name, category=category, image_url=f"/uploads/{pid}.jpg"))
         db.commit()
         db.close()
+        invalidate_keyword_index()  # seeded straight into the DB, not through the admin API
         app.state.faiss_service.build_index(
             np.stack([v for _, _, v in CATALOG.values()]), np.array(list(CATALOG), dtype=np.int64)
         )

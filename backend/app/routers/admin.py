@@ -22,6 +22,7 @@ from app.schemas import (
 )
 from app.services.clip_service import CLIPService
 from app.services.faiss_service import FAISSService
+from app.services.search_service import invalidate_keyword_index
 from app.utils.helpers import save_upload_file
 
 import numpy as np
@@ -84,6 +85,7 @@ def create_product(
     db.add(product)
     db.commit()
     db.refresh(product)
+    invalidate_keyword_index()
 
     # Live-index the new product if services are ready
     clip_service: CLIPService = request.app.state.clip_service
@@ -117,6 +119,7 @@ def delete_product(
 
     db.delete(product)
     db.commit()
+    invalidate_keyword_index()
 
     # Remove from live index
     faiss_service: FAISSService = request.app.state.faiss_service
